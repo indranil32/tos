@@ -16,6 +16,7 @@ const EquipmentBody = z.object({
   maxWeightKg: z.number().int().positive().optional(),
   twinLift: z.boolean().default(false),
   position: z.string().max(40).optional(),
+  movesPerHour: z.number().positive().max(200).optional(),
 });
 const StatusBody = z.object({
   status: z.enum(EQUIPMENT_STATUSES),
@@ -71,9 +72,9 @@ export class EquipmentController {
         ? await tx.must<{ id: string }>('SELECT id FROM equipment_pools WHERE facility_id = $1 AND code = $2', [f.id, b.pool], `Pool ${b.pool}`)
         : null;
       const row = await tx.one<{ id: string }>(
-        `INSERT INTO equipment (tenant_id, facility_id, code, kind, pool_id, max_weight_kg, twin_lift, position)
-         VALUES (current_tenant(), $1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-        [f.id, b.code, b.kind, pool?.id ?? null, b.maxWeightKg ?? null, b.twinLift, b.position ?? null],
+        `INSERT INTO equipment (tenant_id, facility_id, code, kind, pool_id, max_weight_kg, twin_lift, position, moves_per_hour)
+         VALUES (current_tenant(), $1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        [f.id, b.code, b.kind, pool?.id ?? null, b.maxWeightKg ?? null, b.twinLift, b.position ?? null, b.movesPerHour ?? null],
       );
       return this.equipment.get(tx, f.id, row!.id);
     });

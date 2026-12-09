@@ -54,6 +54,7 @@ export const api = {
   get: <T>(path: string, opts?: { text?: boolean; facility?: boolean }) => request<T>('GET', path, undefined, opts),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body ?? {}),
+  del: <T>(path: string) => request<T>('DELETE', path),
   /** Raw EDIFACT upload; returns the APERAK-style JSON answer even when the message is rejected. */
   postEdi: <T>(path: string, text: string) => request<T>('POST', path, text, { text: true }),
 };

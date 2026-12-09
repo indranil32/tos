@@ -86,15 +86,21 @@ export class WorkService {
 
     // Head of each eligible queue: the lowest planned sequence. A queue's order is kept: one job per queue at a time
     // for dedicated machines; pooled queues hand out their next planned move to whichever machine asks first.
+    // A machine deployed on a queue by a published shift plan, for now, may work that queue and takes its jobs first.
+    const deployed = (await tx.many<{ id: string }>(
+      `SELECT d.work_queue_id AS id FROM deployments d JOIN shift_plans p ON p.id = d.shift_plan_id
+        WHERE d.equipment_id = $1 AND p.status = 'PUBLISHED' AND d.work_queue_id IS NOT NULL AND d.from_at <= now() AND d.to_at > now()`,
+      [eq.id],
+    )).map((r) => r.id);
     const pick = await tx.one<{ id: string }>(
       `SELECT w.id
          FROM work_instructions w JOIN work_queues q ON q.id = w.work_queue_id
         WHERE q.facility_id = $1 AND q.status = 'ACTIVE' AND w.status = 'PLANNED'
-          AND (q.equipment_id = $2 OR ($3::uuid IS NOT NULL AND q.pool_id = $3))
+          AND (q.equipment_id = $2 OR ($3::uuid IS NOT NULL AND q.pool_id = $3) OR q.id = ANY($4::uuid[]))
           AND NOT EXISTS (SELECT 1 FROM unit_holds h WHERE h.unit_id = w.unit_id AND h.released_at IS NULL AND w.move_kind IN ('LOAD'))
-        ORDER BY q.priority, q.created_at, w.sequence NULLS LAST, w.created_at
+        ORDER BY (q.id = ANY($4::uuid[])) DESC, q.priority, q.created_at, w.sequence NULLS LAST, w.created_at
         LIMIT 1 FOR UPDATE OF w SKIP LOCKED`,
-      [f.id, eq.id, eq.poolId],
+      [f.id, eq.id, eq.poolId, deployed],
     );
     if (!pick) return null;
     // A box under other boxes cannot be picked: hand the machine a rehandle of the top box first. The planned job stays

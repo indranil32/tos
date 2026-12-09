@@ -163,6 +163,23 @@ export const STATUS_DOMAINS = {
       CLOSED: s('Closed', 'closed', 'Finished; remaining planned moves were taken out of the queue.'),
     },
   },
+  shiftPlanStatus: {
+    kind: 'status', label: 'Shift plan status', where: 'Deployment',
+    values: {
+      DRAFT: s('Draft', 'planned', 'Being prepared; dispatch does not use it yet.'),
+      PUBLISHED: s('Published', 'active', 'In force: deployed machines take jobs from their points of work first.'),
+      CLOSED: s('Closed', 'closed', 'Shift over; kept for reporting and as a template.'),
+    },
+  },
+  capacityLoad: {
+    kind: 'status', label: 'Capacity load', where: 'Deployment (hourly capacity), vessel outlook',
+    values: {
+      OK: s('Covered', 'done', 'Deployed capacity covers the demand for the hour, or the call finishes before its ETD.'),
+      TIGHT: s('Tight', 'attention', 'Demand is above 85% of deployed capacity: no slack for breakdowns.'),
+      SHORT: s('Short', 'blocked', 'Demand is above deployed capacity, or the call finishes after its ETD.'),
+      IDLE: s('No demand', 'closed', 'Machines deployed with nothing to do this hour.'),
+    },
+  },
   laneStatus: {
     kind: 'status', label: 'Gate lane status', where: 'Terminal',
     values: {

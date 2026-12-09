@@ -115,6 +115,23 @@ await page.click('button.primary:has-text("Split")');
 await page.waitForSelector('p.ok');
 console.log('split:', (await page.textContent('p.ok')).trim());
 await shot('24-crane-split');
+// deployment: current shift (published) and the shift when the showcase vessel berths (draft, cranes on its queues)
+await page.click('nav a[href="/deployment"]');
+await page.waitForSelector('.cap-grid', { timeout: 15000 });
+await shot('24-deployment-current');
+console.log('deployment rows:', await page.locator('.card table.grid tbody tr').count(), 'status:', await page.textContent('.card .badge, .card .chip'));
+for (const label of ['Day shift', 'Night shift']) {
+  await page.click(`.toolbar button:has-text("${label}")`);
+  await page.waitForTimeout(800);
+}
+const tomorrow = new Date(Date.now() + 4 * 3_600_000 + 24 * 3_600_000).toISOString().slice(0, 10);
+await page.fill('.toolbar input[type=date]', tomorrow);
+await page.waitForTimeout(800);
+for (const label of ['Day shift', 'Night shift']) {
+  await page.click(`.toolbar button:has-text("${label}")`);
+  await page.waitForTimeout(800);
+  if (await page.locator('.card td:has-text("QC01")').count()) { await shot('25-deployment-vessel-shift'); console.log('crane shift found:', tomorrow, label); break; }
+}
 console.log('live indicator:', (await page.textContent('.live-dot')).trim());
 console.log('console errors:', errors.length ? errors : 'none');
 await browser.close();

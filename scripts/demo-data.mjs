@@ -184,8 +184,53 @@ async function setupVesselPlanning() {
   }
 }
 
+// Deployment showcase (idempotent): shift plans for the shift on now and the next two, with cranes on the
+// showcase vessel's queues from its berthing time, yard machines and trucks on general duty.
+async function setupDeployment() {
+  const ok = [200, 201, 409, 422];
+  await call('POST', '/v1/gangs', { code: 'G-B', name: 'Gang B', shift: 'NIGHT', members: ['Ali', 'Sam', 'Priya', 'Joseph'] }, ok);
+  const H = 3_600_000;
+  const OFFSET = 4 * H; // Asia/Dubai, no daylight saving
+  const local = new Date(Date.now() + OFFSET);
+  const h = local.getUTCHours();
+  const dayOf = (d) => new Date(d).toISOString().slice(0, 10);
+  // Start of the current shift instance in UTC, and its shift code.
+  let start = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), h >= 7 && h < 19 ? 7 : 19) - OFFSET;
+  if (h < 7) start -= 24 * H;
+  let code = h >= 7 && h < 19 ? 'DAY' : 'NIGHT';
+  const visit = (await call('GET', '/v1/visits')).find((v) => v.visitRef === 'GMR-PLAN');
+  const split = visit ? await call('GET', `/v1/visits/${visit.id}/crane-split`) : { queues: [] };
+  const etb = visit?.etb ? Date.parse(visit.etb) : null;
+  for (let k = 0; k < 3; k++, start += 12 * H, code = code === 'DAY' ? 'NIGHT' : 'DAY') {
+    const date = dayOf(start + OFFSET);
+    let plan = (await call('GET', `/v1/shift-plans?from=${date}&to=${date}`)).find((p) => p.shift === code);
+    if (!plan) plan = await call('POST', '/v1/shift-plans', { shift: code, date });
+    if ((await call('GET', `/v1/shift-plans/${plan.id}`)).deployments.length) continue;
+    const end = start + 12 * H;
+    const gang = code === 'DAY' ? 'G-A' : 'G-B';
+    const iso = (t) => new Date(t).toISOString();
+    const deps = [
+      { equipment: 'RTG01', operator: 'Ali' }, { equipment: 'RTG02', operator: 'Sam' }, { equipment: 'RTG03' },
+      { equipment: 'RS01', operator: 'Joseph' },
+      ...['TT01', 'TT02', 'TT03', 'TT04'].map((equipment) => ({ equipment })),
+    ];
+    if (etb && etb < end) {
+      split.queues.filter((q) => q.status !== 'CLOSED').forEach((q, i) => deps.push({
+        equipment: q.crane ?? ['QC01', 'QC02'][i], workQueue: q.queue, gang: i === 0 ? gang : undefined,
+        from: iso(Math.max(start, etb)), to: iso(end),
+      }));
+    }
+    let { version } = await call('GET', `/v1/shift-plans/${plan.id}`);
+    for (const d of deps) {
+      const r = await call('POST', `/v1/shift-plans/${plan.id}/deployments`, { ...d, planVersion: version }, ok);
+      if (r?.version !== undefined) version = r.version;
+    }
+    if (k === 0) await call('POST', `/v1/shift-plans/${plan.id}/publish`, { planVersion: version }, ok);
+  }
+}
+
 const visits0 = await call('GET', '/v1/visits');
-if (visits0.length > 3 && !process.env.FORCE) { await setupOperations(); await setupVesselPlanning(); }
+if (visits0.length > 3 && !process.env.FORCE) { await setupOperations(); await setupVesselPlanning(); await setupDeployment(); }
 
 const visits = await call('GET', '/v1/visits');
 if (visits.length > 3 && !process.env.FORCE) { console.log(`Demo data already present (${visits.length} visits); set FORCE=1 to add more.`); process.exit(0); }
@@ -269,3 +314,4 @@ console.log(`Demo data loaded: visits MSC-${tag}, HOE-${tag}, HAP-${tag}`);
 
 await setupOperations();
 await setupVesselPlanning();
+await setupDeployment();

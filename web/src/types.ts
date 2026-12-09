@@ -76,6 +76,7 @@ export interface Equipment {
   position: string | null;
   maxWeightKg: number | null;
   twinLift: boolean;
+  movesPerHour: number | null;
   openJobs: number;
 }
 
@@ -167,4 +168,53 @@ export interface AutoStowPreview {
   committed: boolean; planVersion: number; rotationKnown: boolean;
   assignments: { unitRef: string; cell: string; warnings: string[] }[];
   unplaced: { unitRef: string; reason: string }[];
+}
+
+export type CapacityGroup = 'QUAY' | 'YARD' | 'HORIZONTAL' | 'RAIL';
+
+export interface Deployment {
+  id: string;
+  equipment: string;
+  kind: string;
+  equipmentStatus: string;
+  group: CapacityGroup | null;
+  workQueue: string | null;
+  visitRef: string | null;
+  gang: string | null;
+  operator: string | null;
+  from: string;
+  to: string;
+  movesPerHour: number | null;
+  effectiveRate: number;
+  available: boolean;
+  note: string | null;
+}
+
+export interface ShiftPlan {
+  id: string;
+  shift: string;
+  shiftName: string;
+  workDate: string;
+  startsAt: string;
+  endsAt: string;
+  status: 'DRAFT' | 'PUBLISHED' | 'CLOSED';
+  version: number;
+  notes: string | null;
+  publishedAt: string | null;
+  publishedBy: string | null;
+  deployments?: Deployment[];
+}
+
+export interface Shift { id: string; code: string; name: string; startsAt: string; endsAt: string }
+export interface Gang { id: string; code: string; name: string; shift: string | null; members: string[] }
+
+export interface CapacityCell { demand: number; capacity: number; machines: number }
+export interface Capacity {
+  from: string;
+  hours: number;
+  backlogHours: number;
+  rows: { hour: string; cells: Record<CapacityGroup, CapacityCell> }[];
+  vessels: { visitRef: string; vessel: string | null; remaining: number; etd: string | null; deployedRate: number; projectedFinish: string | null; late: boolean }[];
+  backlog: { yard: number; rail: number };
+  warnings: { kind: string; message: string }[];
 }

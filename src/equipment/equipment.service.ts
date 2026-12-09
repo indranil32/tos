@@ -24,11 +24,13 @@ export interface EquipmentRow {
   position: string | null;
   maxWeightKg: number | null;
   twinLift: boolean;
+  movesPerHour: number | null;
   openJobs: number;
 }
 
 const COLS = `e.id, e.code, e.kind, p.code AS pool, e.pool_id AS "poolId", e.status, e.status_since AS "statusSince",
   e.status_reason AS "statusReason", e.operator, e.position, e.max_weight_kg AS "maxWeightKg", e.twin_lift AS "twinLift",
+  e.moves_per_hour::float8 AS "movesPerHour",
   (SELECT count(*)::int FROM work_instructions w WHERE w.equipment_id = e.id AND w.status IN ('DISPATCHED','IN_PROGRESS')) AS "openJobs"`;
 
 @Injectable()

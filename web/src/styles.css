@@ -218,3 +218,15 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .bp-cell.bp-warn, .bp-cell.bp-err { outline: 2px solid; outline-offset: -2px; }
 ul.findings { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
 ul.findings li.error { color: #B42318; }
+
+/* Deployment: hourly capacity heat grid */
+.cap-scroll { overflow-x: auto; }
+.cap-grid { border-collapse: separate; border-spacing: 2px; font-size: 12px; }
+.cap-grid th { font-weight: 500; color: var(--muted); padding: 2px 4px; white-space: nowrap; text-align: center; }
+.cap-grid tbody th { text-align: left; padding-right: 10px; }
+.cap-grid td { min-width: 40px; text-align: center; border: 1px solid var(--line); border-radius: 4px; padding: 2px 3px; line-height: 1.25; }
+.cap-need { font-weight: 600; }
+.cap-have { font-size: 11px; opacity: 0.8; }
+.warn-line { margin: 4px 0; color: #734600; }
+.small { font-size: 12px; }
+button.primary .muted { color: inherit; opacity: 0.8; }

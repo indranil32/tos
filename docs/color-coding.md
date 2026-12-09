@@ -102,6 +102,27 @@ Shown on: Work queues.
 | `SUSPENDED` | ! Suspended | Needs attention | Paused by the planner or control room; no new jobs are dispatched. |
 | `CLOSED` | – Closed | Closed | Finished; remaining planned moves were taken out of the queue. |
 
+### Shift plan status
+
+Shown on: Deployment.
+
+| Value | Label | Tone | Meaning |
+|---|---|---|---|
+| `DRAFT` | ○ Draft | Planned | Being prepared; dispatch does not use it yet. |
+| `PUBLISHED` | ● Published | In progress | In force: deployed machines take jobs from their points of work first. |
+| `CLOSED` | – Closed | Closed | Shift over; kept for reporting and as a template. |
+
+### Capacity load
+
+Shown on: Deployment (hourly capacity), vessel outlook.
+
+| Value | Label | Tone | Meaning |
+|---|---|---|---|
+| `OK` | ✓ Covered | Done | Deployed capacity covers the demand for the hour, or the call finishes before its ETD. |
+| `TIGHT` | ! Tight | Needs attention | Demand is above 85% of deployed capacity: no slack for breakdowns. |
+| `SHORT` | ✕ Short | Blocked / failed | Demand is above deployed capacity, or the call finishes after its ETD. |
+| `IDLE` | – No demand | Closed | Machines deployed with nothing to do this hour. |
+
 ### Gate lane status
 
 Shown on: Terminal.

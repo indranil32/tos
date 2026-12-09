@@ -7,6 +7,7 @@ import { ColorGuide } from './pages/ColorGuide';
 import { Dashboard } from './pages/Dashboard';
 import { EdiMessages } from './pages/Edi';
 import { EquipmentPage } from './pages/Equipment';
+import { DeploymentPage } from './pages/Deployment';
 import { Events } from './pages/Events';
 import { Gate } from './pages/Gate';
 import { InvoiceDetail, Invoices } from './pages/Invoices';
@@ -18,7 +19,7 @@ import { WorkQueueDetail, WorkQueues } from './pages/Work';
 import { YardView } from './pages/Yard';
 import { useLiveState } from './live';
 
-interface Facility { code: string; name: string; facilityType: string; kinds?: string[]; unlocode: string | null; complexCode: string; currency: string }
+interface Facility { code: string; name: string; facilityType: string; kinds?: string[]; unlocode: string | null; complexCode: string; currency: string; timezone?: string }
 
 interface Session {
   user: User;
@@ -114,6 +115,7 @@ const NAV = [
   { to: '/yard', label: 'Yard' },
   { to: '/work', label: 'Work queues' },
   { to: '/equipment', label: 'Equipment' },
+  { to: '/deployment', label: 'Deployment' },
   { to: '/gate', label: 'Gate' },
   { to: '/invoices', label: 'Invoices' },
   { to: '/edi', label: 'EDI messages' },
@@ -157,6 +159,7 @@ function Shell() {
               <Route path="/work" element={<WorkQueues />} />
               <Route path="/work/:code" element={<WorkQueueDetail />} />
               <Route path="/equipment" element={<EquipmentPage />} />
+              <Route path="/deployment" element={<DeploymentPage />} />
               <Route path="/terminal" element={<Terminal />} />
               <Route path="/gate" element={<Gate />} />
               <Route path="/invoices" element={<Invoices />} />

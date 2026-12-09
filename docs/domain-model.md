@@ -34,6 +34,10 @@ Users are scoped further by facility: the token's `facilities` claim lists the f
 | Unit | `units` | `cargo_kind`, `unit_ref`, ISO type, freight kind, category, weight/VGM, quantity + UoM, POL/POD, IMDG class + UN no., reefer, seals, yard position | `ADVISED → IN_YARD → LOADED/DEPARTED` |
 | Hold | `unit_holds` | type (`CUSTOMS`, `LINE`, `TERMINAL`, `DG`, `INSPECTION`), reference (e.g. ASYCUDA declaration), applied/released by/at | active until released |
 | Work instruction | `work_instructions` | move kind (`DISCHARGE`, `LOAD`, `YARD_SHIFT`, `GATE_IN`, `GATE_OUT`), from/to position, equipment (CHE) | `PLANNED → COMPLETED` |
+| Equipment | `equipment` | code, kind (QC, MHC, RTG, RS, TT…), pool, status, operator, moves per hour (else the kind's default) | `OFFLINE ↔ IDLE ↔ WORKING`, `BREAKDOWN`, `MAINTENANCE` |
+| Work queue | `work_queues` | point of work (vessel bay range, yard block, rail track), dedicated machine or pool, priority | `ACTIVE`, `SUSPENDED`, `CLOSED` |
+| Shift plan | `shift_plans` | shift, local work date, start/end resolved in the facility's time zone, version (optimistic locking) | `DRAFT → PUBLISHED → CLOSED` |
+| Deployment | `deployments` | machine, point of work (work queue) or general duty, gang, operator, from/to inside the shift, moves per hour override. A machine or gang is in one place at a time across all plans | published: the machine takes jobs from its point of work first |
 | Gate transaction | `gate_transactions` | direction, unit ref, truck plate, haulier, status, reject reason | `COMPLETED` or `REJECTED` (trouble lane) |
 | EDI message | `edi_messages` | direction, type, interchange ref, partner, raw text, status, error | `ACCEPTED`, `REJECTED`, `GENERATED` |
 | Tariff | `tariffs` | charge code, cargo kind, trigger event, basis, rate, currency, free days, validity; optional facility and customer | — |
