@@ -214,6 +214,16 @@ jobs:
         run: |
           curl -fsS "https://$FQDN/" | grep -q '<div id="root">'
           curl -fsS "https://$FQDN/v1/config" | grep -q tos-web
+      - name: Diagnose on failure
+        if: failure()
+        continue-on-error: true
+        run: |
+          az postgres flexible-server list --query "[].{name:name,state:state,version:version}" -o table || true
+          for a in "$APP" "$KC"; do
+            echo "== $a revisions"; az containerapp revision list -g "$RG" -n "$a" --query "[].{name:name,active:properties.active,health:properties.healthState,running:properties.runningState,replicas:properties.replicas}" -o table || true
+            echo "== $a system log"; az containerapp logs show -g "$RG" -n "$a" --type system --tail 40 --format text || true
+            echo "== $a console log"; az containerapp logs show -g "$RG" -n "$a" --type console --tail 80 --format text || true
+          done
       - name: Roll back on failure
         if: failure() && env.PREV != ''
         run: |
