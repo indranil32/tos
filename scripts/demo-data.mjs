@@ -105,6 +105,8 @@ async function setupVesselPlanning() {
   };
   for (const [imo, p] of Object.entries(particulars)) await call('PUT', `/v1/vessels/${imo}`, p, ok);
   await call('POST', '/v1/vessels', { imo: '9811001', name: 'GULF MERIDIAN', vesselType: 'CONTAINER', loaM: 230, beamM: 32, maxDraftM: 12.5, maxBay: 23, maxRow: 8, holdTiers: 4, deckTiers: 3 }, ok);
+  // Stowage limits used by the stow rules and auto-stow: reefer plugs in the aft bays, 20' stack weights.
+  await call('PUT', '/v1/vessels/9811001', { reeferBays: [17, 18, 19, 21, 22, 23], maxStackKgDeck: 80000, maxStackKgHold: 120000 }, ok);
 
   const hour = 3_600_000;
   const at = (h) => new Date(Math.round((Date.now() + h * hour) / hour) * hour).toISOString();
@@ -128,6 +130,8 @@ async function setupVesselPlanning() {
     }
   }
 
+  const rot = await call('GET', `/v1/visits/${visit.id}/bay-plan`);
+  if (!rot.rotation?.length) await call('PUT', `/v1/visits/${visit.id}/port-rotation`, { ports: ['SGSIN', 'INNSA'] }, ok);
   const bp = await call('GET', `/v1/visits/${visit.id}/bay-plan`);
   if (bp.cells.length === 0) {
     // Arrival stowage: deterministic pseudo-random fill of 6 hatches.
@@ -162,23 +166,11 @@ async function setupVesselPlanning() {
     await call('POST', '/v1/edi/inbound', ['UNB+UNOA:2+MSC+KHLMPT+261119:0600+GMR001', ...body, `UNT+${body.length + 1}+1`, 'UNZ+1+GMR001'].map((s) => s + "'").join(''));
 
     // Exports for this call, stowed into cells freed by the discharge and empty slots.
-    const after = await call('GET', `/v1/visits/${visit.id}/bay-plan`);
-    const used = new Set(after.cells.filter((c) => c.state !== 'DISCHARGE').map((c) => `${c.bay}-${c.row}-${c.tier}`));
     const exportsGm = Array.from({ length: 18 }, (_, i) => ({ move: 'LOAD', unitRef: iso6346('GMXU', 820000 + i), isoType: '22G1', grossWeightKg: 12000 + i * 600, lineOperator: 'MSC', pol: 'AEKHL', pod: i % 3 ? 'SGSIN' : 'INNSA' }));
     await call('POST', `/v1/visits/${visit.id}/load-lists`, { items: exportsGm });
-    const free = [];
-    for (const bay of [3, 7, 11, 15, 19, 23]) for (const row of [1, 2, 3, 4, 5, 6, 7, 8]) for (const tier of [82, 84]) {
-      const k = (b) => `${b}-${row}-${tier}`;
-      const below = tier === 82 || used.has(k(bay)) || free.includes(`${bay}-${row}-${tier - 2}`);
-      const forty = [bay - 1, bay + 1].some((b) => used.has(k(b)));
-      if (!used.has(k(bay)) && !forty && below) free.push(`${bay}-${row}-${tier}`);
-    }
-    const assignments = exportsGm.slice(0, 14).map((e, i) => {
-      const [bay, row, tier] = free[i * 3 % free.length].split('-').map(Number);
-      return { unitRef: e.unitRef, cell: `${String(bay).padStart(3, '0')}${String(row).padStart(2, '0')}${String(tier).padStart(2, '0')}` };
-    });
-    const unique = [...new Map(assignments.map((a) => [a.cell, a])).values()];
-    await call('PUT', `/v1/visits/${visit.id}/stow-plan`, { assignments: unique }, ok);
+    // Auto-stow 14 of them (rules: support, reefer bays, stack weight, overstow); leave four for the planner to place.
+    const stowed = await call('POST', `/v1/visits/${visit.id}/auto-stow`, { unitRefs: exportsGm.slice(0, 14).map((e) => e.unitRef), commit: true }, ok);
+    const unique = stowed?.assignments ?? [];
     // Leave four loads unstowed so the planner has something to place; split the rest only when all have cells.
     console.log(`Vessel planning showcase: ${cells.length} cells on board, ${unique.length} loads stowed.`);
   }

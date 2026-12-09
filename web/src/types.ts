@@ -136,6 +136,8 @@ export interface BayCell {
 export interface BayPlan {
   visitRef: string;
   vesselName: string;
+  planVersion: number;
+  rotation: string[];
   profile: { maxBay: number; maxRow: number; holdTiers: number; deckTiers: number };
   counts: Record<string, number>;
   cells: BayCell[];
@@ -157,4 +159,12 @@ export interface YardRange {
   id: string; name: string; block: string; bayFrom: number; bayTo: number; rowFrom: number; rowTo: number; purpose: string;
   visitRef: string | null; visitId: string | null; pod: string | null; line: string | null; size: string | null; weightClass: string | null;
   reefer: boolean | null; priority: number; occupied: number; slots: number;
+}
+
+export interface StowFinding { unitRef: string; cell: string; level: 'error' | 'warning'; rule: string; message: string }
+export interface StowCheck { rotation: string[]; rulesApplied: { overstow: boolean; reefer: boolean; stackWeight: boolean }; findings: StowFinding[] }
+export interface AutoStowPreview {
+  committed: boolean; planVersion: number; rotationKnown: boolean;
+  assignments: { unitRef: string; cell: string; warnings: string[] }[];
+  unplaced: { unitRef: string; reason: string }[];
 }

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { decodeJwt, jwtVerify, JWTPayload } from 'jose';
@@ -93,6 +94,15 @@ export class AuthGuard implements CanActivate {
       if (ctx.allowedFacilities && !ctx.allowedFacilities.includes(ctx.facilityCode)) {
         throw ApiError.forbidden(`No access to facility ${ctx.facilityCode}`);
       }
+    }
+
+    const idemKey = (req.headers['idempotency-key'] as string | undefined)?.trim();
+    if (idemKey && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      if (idemKey.length < 8 || idemKey.length > 200) throw ApiError.invalid('Idempotency-Key must be 8 to 200 characters');
+      const path = String(req.originalUrl ?? req.url).split('?')[0];
+      const body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? null);
+      const hash = createHash('sha256').update(`${req.method} ${req.originalUrl ?? req.url} ${facilityCode ?? ''} ${body}`).digest('hex');
+      ctx.idempotency = { key: idemKey, hash, method: req.method, path };
     }
 
     req.ctx = ctx;

@@ -8,6 +8,7 @@ import { ProblemFilter } from './errors';
 import { EventsService } from './events/events.service';
 import { EventsController } from './events/events.controller';
 import { EventStreamService } from './events/event-stream.service';
+import { MaintenanceService } from './db/maintenance.service';
 import { StreamController } from './events/stream.controller';
 import { HealthController } from './health.controller';
 import { WebConfigController } from './web-config.controller';
@@ -21,6 +22,7 @@ import { WebConfigController } from './web-config.controller';
     KeyResolver,
     EventsService,
     EventStreamService,
+    MaintenanceService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: ProblemFilter },
   ],

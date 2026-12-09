@@ -53,6 +53,8 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npx jest --runInBand --ci --reporters=default
+      - name: Database scale test (hot queries use indexes and stay in budget at 200k units, 600k moves)
+        run: SCALE_UNITS=200000 node scripts/scale-test.mjs
       - name: Web app (types, unit tests, build)
         working-directory: web
         run: |

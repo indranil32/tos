@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { BayCell, BayPlan } from '../types';
-import { lineColors, statusOf, textOn } from '../theme/colors';
+import { BayCell, BayPlan, StowFinding } from '../types';
+import { lineColors, statusOf, textOn, TONES } from '../theme/colors';
 import { StatusLegend } from './Badges';
 
 type ColourBy = 'state' | 'pod' | 'crane';
@@ -12,7 +12,7 @@ const GLYPH: Record<string, string> = { DISCHARGE: '↓', LOAD: '↑', RESTOW: '
  * line, hold tiers below. A 40' unit (even bay) is drawn in both 20' bays it spans, marked "40".
  * When onPickCell is set, empty cells are clickable (used to stow a selected load unit).
  */
-export function BayPlanView({ plan, onPickCell, picking, pickingIso }: { plan: BayPlan; onPickCell?: (cell: string) => void; picking?: string | null; pickingIso?: string | null }) {
+export function BayPlanView({ plan, onPickCell, picking, pickingIso, findings = [] }: { plan: BayPlan; onPickCell?: (cell: string) => void; picking?: string | null; pickingIso?: string | null; findings?: StowFinding[] }) {
   const [by, setBy] = useState<ColourBy>('state');
   const [onlyUsed, setOnlyUsed] = useState(true);
   const { maxBay, maxRow, holdTiers, deckTiers } = plan.profile;
@@ -57,14 +57,17 @@ export function BayPlanView({ plan, onPickCell, picking, pickingIso }: { plan: B
     }
     const { c, is40 } = hit;
     const bg = fill(c);
+    const issues = findings.filter((x) => x.cell === c.cell);
+    const mark = issues.some((x) => x.level === 'error') ? ' bp-err' : issues.length ? ' bp-warn' : '';
     const tip = [
       `${c.cell} · ${c.unitRef ?? ''} ${c.isoType ?? ''}`,
       statusOf('stowState', c.state)?.value.label,
       c.pod ? `POD ${c.pod}` : null, c.weightKg ? `${Math.round(c.weightKg / 100) / 10} t` : null,
       c.dgClass ? `DG ${c.dgClass}` : null, c.isReefer ? 'reefer' : null, c.crane ? `crane ${c.crane}` : null,
+      ...issues.map((x) => `${x.level === 'error' ? '✖' : '⚠'} ${x.message}`),
     ].filter(Boolean).join('\n');
     return (
-      <span key={code} className={`bp-cell${c.state === 'ROB' ? ' rob' : ''}`} style={{ background: bg, color: textOn(bg) }} title={tip}>
+      <span key={code} className={`bp-cell${c.state === 'ROB' ? ' rob' : ''}${mark}`} style={{ background: bg, color: textOn(bg), outlineColor: mark ? (mark.includes('err') ? TONES.blocked.solid : TONES.attention.solid) : undefined }} title={tip}>
         {GLYPH[c.state]}{is40 && <small>40</small>}{c.dgClass && <i className="bp-dg">◆</i>}{c.isReefer && <i className="bp-rf">❄</i>}
       </span>
     );

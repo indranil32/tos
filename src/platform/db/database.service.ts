@@ -28,8 +28,8 @@ export class Tx {
 export class DatabaseService implements OnModuleDestroy {
   readonly pool: Pool;
 
-  constructor(@Inject(APP_CONFIG) config: AppConfig) {
-    this.pool = new Pool({ connectionString: config.appDatabaseUrl, max: 20 });
+  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {
+    this.pool = new Pool({ connectionString: config.appDatabaseUrl, max: config.dbPoolSize });
   }
 
   /**
@@ -38,7 +38,36 @@ export class DatabaseService implements OnModuleDestroy {
    */
   async tx<T>(ctx: RequestContext, fn: (tx: Tx) => Promise<T>): Promise<T> {
     if (!ctx.tenantId) throw ApiError.forbidden('Token is not bound to a tenant');
-    return this.run(ctx.tenantId, fn);
+    const idem = ctx.idempotency && !ctx.idempotency.used ? ctx.idempotency : undefined;
+    if (!idem) return this.run(ctx.tenantId, fn);
+    idem.used = true; // only the request's first transaction carries the key
+    return this.run(ctx.tenantId, async (tx) => {
+      // Inside the business transaction: a concurrent request with the same key waits on this insert until we
+      // commit (then replays our answer) or roll back (then does the work itself). Nothing is ever done twice.
+      const fresh = await tx.one(
+        `INSERT INTO idempotency_keys (tenant_id, key, subject, method, path, request_hash)
+         VALUES (current_tenant(), $1, $2, $3, $4, $5) ON CONFLICT DO NOTHING RETURNING key`,
+        [idem.key, ctx.subject, idem.method, idem.path, idem.hash],
+      );
+      if (!fresh) {
+        const prior = await tx.must<{ request_hash: string; status: string; response_body: unknown }>(
+          'SELECT request_hash, status, response_body FROM idempotency_keys WHERE key = $1 AND subject = $2',
+          [idem.key, ctx.subject],
+          'Idempotency key',
+        );
+        if (prior.request_hash !== idem.hash) {
+          throw ApiError.conflict('idempotency_key_reused', 'This Idempotency-Key was already used for a different request');
+        }
+        return prior.response_body as T;
+      }
+      const result = await fn(tx);
+      await tx.exec(
+        `UPDATE idempotency_keys SET status = 'DONE', response_body = $3::jsonb WHERE key = $1 AND subject = $2`,
+        [idem.key, ctx.subject, JSON.stringify(result ?? null)],
+      );
+      if (Math.random() < 0.01) await tx.exec(`DELETE FROM idempotency_keys WHERE created_at < now() - interval '24 hours'`);
+      return result;
+    });
   }
 
   /** Platform-level transaction without a tenant (only tables without RLS are visible). */
@@ -50,7 +79,13 @@ export class DatabaseService implements OnModuleDestroy {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId ?? '']);
+      // Tenant for row-level security, and limits: a lock wait or a runaway query fails fast (and is retried by
+      // the caller or the user) instead of holding connections and blocking other users of the terminal.
+      await client.query(
+        `SELECT set_config('app.tenant_id', $1, true), set_config('statement_timeout', $2, true),
+                set_config('lock_timeout', $3, true), set_config('idle_in_transaction_session_timeout', $4, true)`,
+        [tenantId ?? '', String(this.config.dbStatementTimeoutMs), String(this.config.dbLockTimeoutMs), String(this.config.dbStatementTimeoutMs * 2)],
+      );
       const result = await fn(new Tx(client));
       await client.query('COMMIT');
       return result;

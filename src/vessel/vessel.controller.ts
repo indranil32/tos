@@ -21,13 +21,17 @@ const VesselBody = z.object({
   maxRow: z.number().int().min(0).max(30).optional(),
   holdTiers: z.number().int().min(1).max(15).optional(),
   deckTiers: z.number().int().min(1).max(12).optional(),
+  reeferBays: z.array(z.number().int().min(1).max(199)).max(200).optional(),
+  maxStackKgDeck: z.number().int().positive().max(400_000).optional(),
+  maxStackKgHold: z.number().int().positive().max(400_000).optional(),
 });
 const ProfileBody = VesselBody.omit({ imo: true, name: true, vesselType: true }).extend({
   name: z.string().min(1).optional(),
   vesselType: VesselBody.shape.vesselType.optional(),
 });
 const VESSEL_COLS = `id, imo, name, call_sign AS "callSign", vessel_type AS "vesselType", loa_m::float AS "loaM", beam_m::float AS "beamM",
-  max_draft_m::float AS "maxDraftM", max_bay AS "maxBay", max_row AS "maxRow", hold_tiers AS "holdTiers", deck_tiers AS "deckTiers"`;
+  max_draft_m::float AS "maxDraftM", max_bay AS "maxBay", max_row AS "maxRow", hold_tiers AS "holdTiers", deck_tiers AS "deckTiers",
+  reefer_bays AS "reeferBays", max_stack_kg_deck AS "maxStackKgDeck", max_stack_kg_hold AS "maxStackKgHold"`;
 
 const VisitBody = z.object({
   visitRef: z.string().min(1).max(30),
@@ -74,10 +78,12 @@ export class VesselsController {
         `UPDATE vessels SET name = coalesce($2, name), call_sign = coalesce($3, call_sign), vessel_type = coalesce($4, vessel_type),
                 loa_m = coalesce($5, loa_m), beam_m = coalesce($6, beam_m), max_draft_m = coalesce($7, max_draft_m),
                 max_bay = coalesce($8, max_bay), max_row = coalesce($9, max_row), hold_tiers = coalesce($10, hold_tiers),
-                deck_tiers = coalesce($11, deck_tiers)
+                deck_tiers = coalesce($11, deck_tiers), reefer_bays = coalesce($12, reefer_bays),
+                max_stack_kg_deck = coalesce($13, max_stack_kg_deck), max_stack_kg_hold = coalesce($14, max_stack_kg_hold)
           WHERE imo = $1 RETURNING ${VESSEL_COLS}`,
         [imo, b.name ?? null, b.callSign ?? null, b.vesselType ?? null, b.loaM ?? null, b.beamM ?? null, b.maxDraftM ?? null,
-         b.maxBay ?? null, b.maxRow ?? null, b.holdTiers ?? null, b.deckTiers ?? null],
+         b.maxBay ?? null, b.maxRow ?? null, b.holdTiers ?? null, b.deckTiers ?? null, b.reeferBays ?? null,
+         b.maxStackKgDeck ?? null, b.maxStackKgHold ?? null],
       );
     });
   }

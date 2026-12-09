@@ -76,7 +76,7 @@ describe('Yard strategy', () => {
     expect(dg.body.detail).toMatch(/DG 8/);
   });
 
-  it('checks explicit slots against the rules and refuses to dig out a buried unit', async () => {
+  it('checks explicit slots against the rules and rehandles the box on top before digging out a buried unit', async () => {
     const planner = await t.as(['tos:planner']);
     const op = await t.as(['tos:operator']);
     const admin = t.admin;
@@ -85,16 +85,15 @@ describe('Yard strategy', () => {
     await expectOk(op.post('/v1/equipment/RTG9/status', { status: 'IDLE' }));
     await expectOk(planner.post('/v1/work-queues', { code: 'HK', name: 'Housekeeping', powKind: 'HOUSEKEEPING', pool: 'P' }));
 
-    // X0 is under X1 at EX-03-01: digging it out first is refused at completion.
+    // X0 is under X1 at EX-03-01: the machine is first given a rehandle of X1, then X0's own move.
     await expectOk(planner.post('/v1/work-queues/HK/instructions', { moves: [{ unitRef: X[0], toPosition: 'EX-02-01-1' }] }));
+    const rehandle = (await expectOk(op.post('/v1/dispatch/next', { equipment: 'RTG9' }))).body.job;
+    expect(rehandle).toMatchObject({ unitRef: X[1], moveKind: 'YARD_SHIFT', queue: 'HK' });
+    const moved = (await expectOk(op.post(`/v1/work-instructions/${rehandle.id}/complete`, { equipment: 'RTG9' }))).body;
+    expect(moved.toPosition.startsWith('EX-03-01-')).toBe(false);
     const job = (await expectOk(op.post('/v1/dispatch/next', { equipment: 'RTG9' }))).body.job;
-    const buried = await op.post(`/v1/work-instructions/${job.id}/complete`, { equipment: 'RTG9' });
-    expect(buried.status).toBe(409);
-    expect(buried.body.detail).toMatch(new RegExp(`under ${X[1]}`));
-    await expectOk(op.post(`/v1/work-instructions/${job.id}/reject`, { equipment: 'RTG9', reason: 'buried' }));
-    // Floating and size-mixing targets are refused too.
-    const floating = await op.post(`/v1/work-instructions/${job.id}/complete`, { equipment: 'RTG9' });
-    expect(floating.status).toBe(409); // no longer with RTG9
+    expect(job.unitRef).toBe(X[0]);
+    expect((await expectOk(op.post(`/v1/work-instructions/${job.id}/complete`, { equipment: 'RTG9' }))).body.toPosition).toBe('EX-02-01-1');
     // A more urgent queue for X2 (alone in its stack): a target with nothing under it is refused.
     await expectOk(planner.post('/v1/work-queues', { code: 'HK1', name: 'Urgent', powKind: 'HOUSEKEEPING', pool: 'P', priority: 1 }));
     await expectOk(planner.post('/v1/work-queues/HK1/instructions', { moves: [{ unitRef: X[2] }] }));

@@ -10,6 +10,8 @@ import { VesselService } from '../vessel/vessel.service';
 
 /** Moves that relocate a unit inside the yard and are completed by the work module itself. */
 export const YARD_MOVES = ['YARD_SHIFT', 'HOUSEKEEPING'];
+/** Moves that lift a unit out of a yard stack. */
+const PICKS_FROM_YARD = ['YARD_SHIFT', 'HOUSEKEEPING', 'LOAD', 'GATE_OUT', 'RAIL_LOAD'];
 
 export interface InstructionRow {
   id: string;
@@ -95,6 +97,11 @@ export class WorkService {
       [f.id, eq.id, eq.poolId],
     );
     if (!pick) return null;
+    // A box under other boxes cannot be picked: hand the machine a rehandle of the top box first. The planned job stays
+    // at the head of its queue and is dispatched once its stack is clear.
+    const target = await this.clearStackFirst(tx, ctx, f, pick.id);
+    if (target === null) return null;
+    pick.id = target;
     await tx.exec(
       `UPDATE work_instructions SET status = 'DISPATCHED', equipment_id = $2, dispatched_at = now(), version = version + 1 WHERE id = $1`,
       [pick.id, eq.id],
@@ -198,6 +205,44 @@ export class WorkService {
       payload: { unitRef: wi.unitRef, from: unit.yard_position, to: alloc.position, moveKind: wi.moveKind, equipment: eq.code },
     });
     return alloc.position;
+  }
+
+  /**
+   * The instruction to dispatch instead of `id`: itself when its unit can be picked, otherwise a rehandle (YARD_SHIFT,
+   * same queue and sequence) of the topmost box in its stack, or null when that box is already being moved by another
+   * machine. Units above are locked so two machines cannot both decide to rehandle the same box.
+   */
+  private async clearStackFirst(tx: Tx, ctx: RequestContext, f: FacilityRow, id: string): Promise<string | null> {
+    const wi = await tx.one<{ unit_id: string | null; move_kind: string; work_queue_id: string | null; sequence: number | null; yard_position: string | null; state: string | null }>(
+      `SELECT w.unit_id, w.move_kind, w.work_queue_id, w.sequence, u.yard_position, u.state
+         FROM work_instructions w LEFT JOIN units u ON u.id = w.unit_id WHERE w.id = $1`,
+      [id],
+    );
+    if (!wi?.unit_id || wi.state !== 'IN_YARD' || !PICKS_FROM_YARD.includes(wi.move_kind)) return id;
+    const m = wi.yard_position ? /^(.+-\d{2}-\d{2})-(\d{1,2})$/.exec(wi.yard_position) : null;
+    if (!m) return id;
+    const top = await tx.one<{ id: string; unit_ref: string }>(
+      `SELECT id, unit_ref FROM units WHERE facility_id = $1 AND state = 'IN_YARD' AND yard_position LIKE $2 || '-%'
+          AND split_part(yard_position, '-', 4)::int > $3
+        ORDER BY split_part(yard_position, '-', 4)::int DESC LIMIT 1 FOR UPDATE`,
+      [f.id, m[1], Number(m[2])],
+    );
+    if (!top) return id;
+    const open = await tx.one<{ id: string; status: string }>(
+      `SELECT id, status FROM work_instructions WHERE unit_id = $1 AND move_kind = ANY($2) AND status IN ('PLANNED','DISPATCHED','IN_PROGRESS')`,
+      [top.id, YARD_MOVES],
+    );
+    if (open) return open.status === 'PLANNED' ? open.id : null;
+    const row = await tx.one<{ id: string }>(
+      `INSERT INTO work_instructions (tenant_id, facility_id, unit_id, move_kind, work_queue_id, sequence)
+       VALUES (current_tenant(), $1, $2, 'YARD_SHIFT', $3, $4) RETURNING id`,
+      [f.id, top.id, wi.work_queue_id, wi.sequence],
+    );
+    await this.events.emit(tx, ctx, {
+      type: 'work.rehandle_created', aggregateType: 'work_instruction', aggregateId: row!.id, facilityId: f.id,
+      payload: { unitRef: top.unit_ref, blocks: id },
+    });
+    return row!.id;
   }
 
   /** Units stacked on top of a container-stack slot (block-bay-row-tier). */

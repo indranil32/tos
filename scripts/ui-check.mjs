@@ -98,10 +98,14 @@ await page.waitForSelector('.bp-bay');
 await page.click('.card button.toggle >> nth=0'); // pick the first unstowed load
 await page.waitForSelector('.bp-cell.pick');
 await shot('22-bay-plan-picking');
+await page.click('.card button.toggle >> nth=0'); // put the load back
 const before = await page.locator('.card button.toggle').count();
-await page.click('.bp-cell.pick >> nth=0');
+await page.click('button:has-text("Suggest cells")');
+await page.waitForSelector('button:has-text("Apply")', { timeout: 10000 });
+await shot('22b-auto-stow-preview');
+await page.click('button:has-text("Apply")');
 await page.waitForFunction((n) => document.querySelectorAll('.card button.toggle').length < n || document.querySelector('.error'), before, { timeout: 10000 });
-console.log('stowed by click:', before, '->', await page.locator('.card button.toggle').count(), (await page.locator('.error').count()) ? await page.textContent('.error') : '');
+console.log('auto-stow applied:', before, '->', await page.locator('.card button.toggle').count(), (await page.locator('.error').count()) ? await page.textContent('.error') : '');
 await page.click('.bp-toolbar button:has-text("Crane")');
 await shot('23-bay-plan-by-crane');
 await page.click('.tabs button:has-text("Crane split")');

@@ -6,6 +6,10 @@ export interface AppConfig {
   ownerDatabaseUrl?: string;
   /** Role that receives table grants after migrations (the role in appDatabaseUrl). */
   appDbRole: string;
+  /** Per-transaction limits so one slow query or a held lock cannot stall the terminal. */
+  dbStatementTimeoutMs: number;
+  dbLockTimeoutMs: number;
+  dbPoolSize: number;
   /** Issuer of the platform-operator realm (tenant provisioning). */
   platformIssuer?: string;
   /** Expected audience in access tokens; unset = not checked. */
@@ -24,6 +28,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     appDatabaseUrl,
     ownerDatabaseUrl: env.OWNER_DATABASE_URL,
     appDbRole: env.APP_DB_ROLE ?? 'tos_app',
+    dbStatementTimeoutMs: Number(env.DB_STATEMENT_TIMEOUT_MS ?? 30_000),
+    dbLockTimeoutMs: Number(env.DB_LOCK_TIMEOUT_MS ?? 5_000),
+    dbPoolSize: Number(env.DB_POOL_SIZE ?? 20),
     platformIssuer: env.PLATFORM_OIDC_ISSUER,
     oidcAudience: env.OIDC_AUDIENCE || undefined,
     trustedIssuerPrefixes: (env.TRUSTED_ISSUER_PREFIXES ?? '')

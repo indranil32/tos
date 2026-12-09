@@ -16,7 +16,12 @@ const BerthPlanBody = z.object({
   etd: isoDateTime,
   sideTo: z.enum(['PORT', 'STARBOARD']).optional(),
 });
+const planVersion = z.number().int().min(0).optional();
+const RotationBody = z.object({ ports: z.array(z.string().trim().toUpperCase().regex(/^[A-Z]{2}[A-Z2-9]{3}$/, 'UN/LOCODE')).max(30), planVersion });
+const AutoStowBody = z.object({ unitRefs: z.array(z.string().trim().toUpperCase()).min(1).optional(), commit: z.boolean().default(false), planVersion });
 const StowBody = z.object({
+  /** The plan version the planner was looking at; a stale one is refused (a colleague changed the plan). */
+  planVersion,
   assignments: z.array(z.object({
     unitRef: z.string().trim().toUpperCase(),
     cell: z.string().trim().regex(/^[0-9]{6,7}$/, 'bay-row-tier, e.g. 0120682').nullable(),
@@ -25,6 +30,7 @@ const StowBody = z.object({
 const SplitBody = z.object({
   /** Cranes in quay order, matching bay order (first crane works the lowest bays). */
   cranes: z.array(code).min(1).max(12),
+  planVersion,
   movesPerHour: z.number().positive().max(80).optional(),
 });
 
@@ -72,7 +78,29 @@ export class PlanningController {
   @Roles(ROLES.planner)
   stow(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const b = parse(StowBody, body);
-    return this.db.tx(ctx, async (tx) => this.planning.planStow(tx, ctx, await currentFacility(tx, ctx), id, b.assignments));
+    return this.db.tx(ctx, async (tx) => this.planning.planStow(tx, ctx, await currentFacility(tx, ctx), id, b.assignments, b.planVersion));
+  }
+
+  /** Every rule finding on the current plan: errors and warnings by unit and cell. */
+  @Get('visits/:id/stow-check')
+  stowCheck(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.db.tx(ctx, async (tx) => this.planning.stowCheck(tx, await currentFacility(tx, ctx), id));
+  }
+
+  /** Propose cells for loads without one (commit=false previews; commit=true saves them through the stow-plan rules). */
+  @Post('visits/:id/auto-stow')
+  @Roles(ROLES.planner)
+  autoStow(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const b = parse(AutoStowBody, body);
+    return this.db.tx(ctx, async (tx) => this.planning.autoStowPlan(tx, ctx, await currentFacility(tx, ctx), id, b));
+  }
+
+  /** Ports after this one, in order: used for overstow checks and auto-stow. */
+  @Put('visits/:id/port-rotation')
+  @Roles(ROLES.planner)
+  rotation(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const b = parse(RotationBody, body);
+    return this.db.tx(ctx, async (tx) => this.planning.setRotation(tx, ctx, await currentFacility(tx, ctx), id, b.ports, b.planVersion));
   }
 
   @Post('visits/:id/crane-split')

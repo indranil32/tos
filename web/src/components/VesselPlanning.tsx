@@ -1,36 +1,69 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { useSession } from '../App';
 import { can } from '../auth';
 import { useAction, useApi } from '../hooks';
 import { useLive } from '../live';
 import { TONES } from '../theme/colors';
-import { BayPlan, CraneSplitResult, Equipment } from '../types';
+import { AutoStowPreview, BayPlan, CraneSplitResult, Equipment, StowCheck } from '../types';
 import { BayPlanView } from './BayPlan';
 import { StatusBadge } from './Badges';
 
 /** Bay plan with click-to-stow for load units. */
 export function BayPlanPanel({ visitId }: { visitId: string }) {
   const plan = useApi<BayPlan>(`/v1/visits/${visitId}/bay-plan`);
+  const check = useApi<StowCheck>(`/v1/visits/${visitId}/stow-check`);
   const { roles } = useSession();
   const [picking, setPicking] = useState<string | null>(null);
-  const { busy, error, run } = useAction();
-  useLive(['unit.', 'work.', 'bayplan.', 'stowplan.', 'crane_split.'], plan.reload, 600);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [preview, setPreview] = useState<AutoStowPreview | null>(null);
+  const [rotation, setRotation] = useState<string | null>(null);
+  const { busy, error, run, setError } = useAction();
+  const reload = () => { plan.reload(); check.reload(); };
+  useLive(['unit.', 'work.', 'bayplan.', 'stowplan.', 'crane_split.'], reload, 600);
   const planner = can(roles, 'tos:planner');
-  const stow = (unitRef: string, cell: string | null) => run(async () => {
-    await api.put(`/v1/visits/${visitId}/stow-plan`, { assignments: [{ unitRef, cell }] });
+
+  /** Every plan change carries the version on screen; if a colleague changed the plan meanwhile, refresh instead. */
+  const save = (fn: (version: number) => Promise<{ warnings?: { unitRef: string; message: string }[] } | void>) => run(async () => {
+    try {
+      const r = await fn(plan.data!.planVersion);
+      const w = r && 'warnings' in r ? r.warnings ?? [] : [];
+      setNotice(w.length ? `Saved with ${w.length} warning(s): ${w.map((x) => `${x.unitRef} ${x.message}`).join('; ')}` : 'Saved.');
+    } catch (e) {
+      if ((e as ApiError).title === 'stale_plan') {
+        setPreview(null);
+        reload();
+        throw new ApiError(409, 'stale_plan', 'A colleague changed this plan while you were looking at it. The latest plan is now on screen; please check it and try again.');
+      }
+      throw e;
+    }
     setPicking(null);
-    plan.reload();
+    reload();
   });
+  const stow = (unitRef: string, cell: string | null) => save((planVersion) => api.put(`/v1/visits/${visitId}/stow-plan`, { planVersion, assignments: [{ unitRef, cell }] }));
+
   if (!plan.data) return <p className="muted">{plan.error ?? 'Loading bay plan…'}</p>;
   const p = plan.data;
+  const findings = check.data?.findings ?? [];
   return (
     <>
+      {planner && (
+        <div className="card form-row">
+          <h3>Port rotation</h3>
+          <input value={rotation ?? p.rotation.join(', ')} onChange={(e) => setRotation(e.target.value)} placeholder="Next ports in order, e.g. SGSIN, INNSA" style={{ minWidth: 280 }} />
+          <button disabled={busy || rotation === null} onClick={() => save((planVersion) =>
+            api.put(`/v1/visits/${visitId}/port-rotation`, { planVersion, ports: (rotation ?? '').split(/[\s,;]+/).filter(Boolean).map((x) => x.toUpperCase()) }).then(() => setRotation(null)))}>Save rotation</button>
+          <span className="muted small">
+            Checks on: {[check.data?.rulesApplied.overstow && 'overstow', check.data?.rulesApplied.reefer && 'reefer bays', check.data?.rulesApplied.stackWeight && 'stack weight', 'support'].filter(Boolean).join(', ')}.
+            {!check.data?.rulesApplied.overstow && ' Add the rotation to check overstow.'}
+          </span>
+        </div>
+      )}
       {planner && p.unplannedLoads.length > 0 && (
         <div className="card form-row">
           <h3>Loads without a cell ({p.unplannedLoads.length})</h3>
-          <span className="muted">Pick a unit, then click an empty cell.</span>
+          <span className="muted">Pick a unit, then click an empty cell, or let the planner suggest cells.</span>
           <div className="flags wrap">
             {p.unplannedLoads.map((u) => (
               <button key={u.unitRef} className={picking === u.unitRef ? 'toggle active' : 'toggle'} onClick={() => setPicking(picking === u.unitRef ? null : u.unitRef)}
@@ -39,11 +72,41 @@ export function BayPlanPanel({ visitId }: { visitId: string }) {
               </button>
             ))}
           </div>
-          {error && <span className="error">{error}</span>}
+          <button disabled={busy} onClick={() => run(async () => setPreview(await api.post<AutoStowPreview>(`/v1/visits/${visitId}/auto-stow`, {})))}>Suggest cells</button>
         </div>
       )}
+      {preview && (
+        <div className="card">
+          <h3>Suggested cells</h3>
+          {!preview.rotationKnown && <p className="muted">No port rotation: overstow is not considered.</p>}
+          <table className="grid compact">
+            <thead><tr><th>Unit</th><th>Cell</th><th>Warnings</th></tr></thead>
+            <tbody>
+              {preview.assignments.map((a) => <tr key={a.unitRef}><td className="mono">{a.unitRef}</td><td className="mono">{a.cell}</td><td>{a.warnings.join('; ')}</td></tr>)}
+              {preview.unplaced.map((u) => <tr key={u.unitRef}><td className="mono">{u.unitRef}</td><td>–</td><td className="error">{u.reason}</td></tr>)}
+            </tbody>
+          </table>
+          <div className="form-row">
+            <button className="primary" disabled={busy || !preview.assignments.length} onClick={() => save(async () => {
+              await api.post(`/v1/visits/${visitId}/auto-stow`, { commit: true, planVersion: preview.planVersion });
+              setPreview(null);
+            })}>Apply {preview.assignments.length} suggestion(s)</button>
+            <button className="link" onClick={() => setPreview(null)}>Discard</button>
+          </div>
+        </div>
+      )}
+      {(error || notice) && <p className={error ? 'error' : 'ok'} onClick={() => { setError(null); setNotice(null); }}>{error ?? notice}</p>}
+      {findings.length > 0 && (
+        <details className="card">
+          <summary>{findings.filter((x) => x.level === 'error').length} error(s), {findings.filter((x) => x.level === 'warning').length} warning(s) in the plan</summary>
+          <ul className="findings">
+            {findings.map((x, i) => <li key={i} className={x.level}><span className="mono">{x.cell}</span> {x.unitRef}: {x.message}</li>)}
+          </ul>
+        </details>
+      )}
       {busy && <p className="muted">Saving…</p>}
-      <BayPlanView plan={p} picking={picking} pickingIso={p.unplannedLoads.find((u) => u.unitRef === picking)?.isoType ?? null} onPickCell={planner ? (cell) => picking && stow(picking, cell) : undefined} />
+      <BayPlanView plan={p} findings={findings} picking={picking} pickingIso={p.unplannedLoads.find((u) => u.unitRef === picking)?.isoType ?? null}
+        onPickCell={planner ? (cell) => picking && stow(picking, cell) : undefined} />
     </>
   );
 }
